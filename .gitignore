@@ -1,0 +1,7 @@
+*.sqlite3*
+__pycache__/
+.env*
+node_modules/
+.runs/
+*.tmp
+

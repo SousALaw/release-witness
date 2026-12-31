@@ -1,0 +1,8 @@
+<testsuite name="synthetic">
+  <testcase classname="demo.a" name="renders"></testcase>
+  <testcase classname="demo.b" name="renders"><failure/></testcase>
+  <testcase classname="demo.c" name="renders"><failure/></testcase>
+  <testcase classname="demo.d" name="renders"><failure/></testcase>
+  <testcase classname="demo.e" name="renders"></testcase>
+  <testcase classname="demo.f" name="renders"><error/></testcase>
+</testsuite>
