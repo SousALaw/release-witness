@@ -17,12 +17,20 @@ def cases(path):
     if root.tag not in ("testsuite", "testsuites"):
         raise ValueError("Missing JUnit root")
     results = {}
+    parents = {child: parent for parent in root.iter() for child in parent}
     for suite in root.iter("testsuite"):
+        path_parts = []
+        cursor = suite
+        while cursor is not None:
+            if cursor.tag == "testsuite":
+                path_parts.append(cursor.get("name", ""))
+            cursor = parents.get(cursor)
+        suite_path = tuple(reversed(path_parts))
         for case in suite.findall("testcase"):
             name = case.get("name", "").strip()
             if not name:
                 raise ValueError("Unnamed case")
-            key = (suite.get("name", ""), case.get("classname", ""), name)
+            key = (suite_path, case.get("classname", ""), name)
             statuses = results.setdefault(key, [])
             tags = {child.tag for child in case}
             fail = bool(tags & {"failure", "error"})
@@ -60,9 +68,12 @@ def compare(base, head, ledger, stop_after=None, checkpoint=False):
         db.execute("CREATE TABLE IF NOT EXISTS results(evidence TEXT PRIMARY KEY, verdict TEXT)")
         added, rows = 0, []
         for key in sorted(left.keys() | right.keys()):
-            suite, classname, name = key
+            suite_path, classname, name = key
+            suite = suite_path[-1]
             a, b = left.get(key, []), right.get(key, [])
-            evidence = json.dumps([2, suite, classname, name, a, b], ensure_ascii=False)
+            # Keep flat v2 checkpoints readable. Nested paths must never alias a flat key.
+            identity = [2, suite] if len(suite_path) == 1 else [3, suite_path]
+            evidence = json.dumps([*identity, classname, name, a, b], ensure_ascii=False)
             found = db.execute("SELECT verdict FROM results WHERE evidence=?", (evidence,)).fetchone()
             if found and found[0] == classify(a, b):
                 verdict = found[0]
@@ -75,7 +86,7 @@ def compare(base, head, ledger, stop_after=None, checkpoint=False):
                     print(f"committed {added}", file=sys.stderr, flush=True)
                 if added == stop_after:
                     raise InterruptedError("Checkpoint saved. Run again without --stop-after.")
-            rows.append(dict(suite=suite, classname=classname, name=name, base=a, head=b, verdict=verdict))
+            rows.append(dict(suite=suite, suitePath=list(suite_path), classname=classname, name=name, base=a, head=b, verdict=verdict))
         return dict(new=added, reused=len(rows)-added, cases=rows)
     finally:
         db.close()

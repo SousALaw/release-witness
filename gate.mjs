@@ -1,5 +1,5 @@
 // Release Witness. Use a closed-world planner offline, or an explicit Omega model.
-import { runAgent, tool } from '@future-agi/omega-core'
+import { InMemoryTraceSink, runAgent, tool } from '@future-agi/omega-core'
 import { execFileSync } from 'node:child_process'
 import { fileURLToPath } from 'node:url'
 import { resolve } from 'node:path'
@@ -58,13 +58,17 @@ export async function triage(base, head, ledger, model) {
         : { content: decide() }
     }
   }
+  // Collect runtime events locally. Never include payloads or identifiers in the summary.
+  const sink = new InMemoryTraceSink()
   const result = await runAgent({
     name: 'Release witness', model: model || local.id, tools, maxTurns: 6,
     instructions: 'First call compare_reports. For failures call isolate_failures. For ambiguous cases call request_review. Run each relevant tool once. Never approve a release.'
-  }, 'Triage these CI reports.', model ? {} : { providers: [local] })
+  }, 'Triage these CI reports.', { trace: sink, providers: model ? undefined : [local] })
+  const events = await sink.list(result.traceId)
   if (next()) throw Error('Incomplete tool evidence. No verdict issued.')
   // The model only receives counts. Its prose never controls the release gate.
   return { planner: model || local.id, run: result.runId, decision: decide(),
+    omegaEvents: events.map(event => event.kind),
     trace, new: report.new, reused: report.reused, rerun: rerun || [],
     humanReview: review || [], checked: report.cases.length }
 }

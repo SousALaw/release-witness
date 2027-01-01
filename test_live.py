@@ -29,6 +29,12 @@ class LiveTest(unittest.TestCase):
         return json.loads(raw)
 
     def test_hard_kill(self):
+        for at in (37, 400, 619):
+            with self.subTest(at=at):
+                self.db = self.root / f"restart-{at}.sqlite3"
+                self.check_restart(at)
+
+    def check_restart(self, at):
         # The number of commits before death is deliberately not fixed.
         names = random.Random(121).sample(range(1000000), 800)
         def suite(fail):
@@ -43,7 +49,7 @@ class LiveTest(unittest.TestCase):
                 while True:
                     msg = proc.stderr.readline()
                     self.assertTrue(msg, "worker exited before test interruption")
-                    if msg.strip() == b"committed 400":
+                    if msg.strip() == f"committed {at}".encode():
                         proc.kill()
                         break
             finally:
@@ -51,14 +57,25 @@ class LiveTest(unittest.TestCase):
                     proc.kill()
                 proc.wait(timeout=5)
         report = self.run_gate(a, b)
-        self.assertTrue(400 <= report["reused"] < len(names))
+        self.assertTrue(at <= report["reused"] < len(names))
         self.assertEqual(report["checked"], len(names))
+        self.assertEqual(report["reused"] + report["new"], len(names))
+        self.assertEqual(len(report["rerun"]), len(names[::9]))
+        self.assertEqual(report["humanReview"], [])
+        self.assert_trace(report)
         self.assertEqual(report["decision"], "BLOCK")
         self.assertEqual({r["name"] for r in report["rerun"]}, {f"id{x}" for x in names[::9]})
         self.assertEqual(compare(a, b, self.db)["cases"], compare(a, b, ":memory:")["cases"])
         self.assertEqual(compare(a, b, self.db)["new"], 0)
         print(f'Killed after {report["reused"]}, resumed {report["new"]}, '
               f'found {len(report["rerun"])} expected regressions')
+
+    def assert_trace(self, result):
+        events = result["omegaEvents"]
+        self.assertEqual(events[0], "run.started")
+        self.assertEqual(events[-1], "run.finished")
+        self.assertEqual(events.count("tool.started"), len(result["trace"]))
+        self.assertEqual(events.count("tool.finished"), len(result["trace"]))
 
     def test_bad_cache_never_releases(self):
         compare("base.xml", "head.xml", self.db)
@@ -69,6 +86,22 @@ class LiveTest(unittest.TestCase):
         result = self.run_gate("base.xml", "head.xml")
         self.assertEqual((result["decision"], len(result["rerun"]), len(result["humanReview"])),
                          ("BLOCK", 2, 3))
+
+    def test_same_leaf_in_two_packages(self):
+        def report(status):
+            return ('<testsuites><testsuite name="api"><testsuite name="unit">'
+                    '<testcase classname="Check" name="run"/></testsuite></testsuite>'
+                    '<testsuite name="cli"><testsuite name="unit">'
+                    f'<testcase classname="Check" name="run">{status}</testcase>'
+                    '</testsuite></testsuite></testsuites>')
+        a = self.write("before.xml", report(""))
+        b = self.write("after.xml", report("<error/>"))
+        gate = self.run_gate(a, b)
+        self.assertEqual(gate["decision"], "BLOCK")
+        self.assertEqual(gate["checked"], 2)
+        self.assert_trace(gate)
+        self.assertEqual([x["suitePath"] for x in gate["rerun"]], [["cli", "unit"]])
+        self.assertEqual(gate["humanReview"], [])
 
     def test_namespaces_and_modules(self):
         xml = ('<testsuites xmlns="urn:ci"><testsuite name="one"><testcase name="same">'
@@ -87,12 +120,14 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(result["decision"], "REVIEW")
         self.assertCountEqual([r["verdict"] for r in result["humanReview"]], ["missing", "mixed"])
         self.assertEqual(len(result["trace"]), 2)
+        self.assert_trace(result)
 
     def test_no_failure_does_not_approve(self):
         a = self.write("ok.xml", '<testsuite><testcase name="ok"/></testsuite>')
         result = self.run_gate(a, a)
         self.assertEqual(result["decision"], "NO_FAILURE_OBSERVED")
         self.assertEqual(len(result["trace"]), 1)
+        self.assert_trace(result)
 
     def test_incomplete_xml_never_releases(self):
         for xml in ("<testsuite/>", "<testsuite><testcase/></testsuite>",
