@@ -14,11 +14,17 @@ const examples = [
   ['missing', 'fail', 'BLOCK', 1, 0],
   ['skip', 'pass', 'REVIEW', 0, 1],
   ['fail', 'fail', 'BLOCK', 1, 0],
+  ['fail', 'suppressed', 'REVIEW', 0, 1],
+  ['fail', 'skipped', 'REVIEW', 0, 1],
+  ['fail', 'completed', 'NO_FAILURE_OBSERVED', 0, 0],
   ['pass', 'pass', 'NO_FAILURE_OBSERVED', 0, 0]
 ]
 function xml(kind, name) {
   const tc = body => '<testcase name="' + name + '">' + body + '</testcase>'
   const body = {pass: tc(''), fail: tc('<failure/>'), skip: tc('<skipped/>'),
+    suppressed: `<testcase name="${name}" status="notrun" result="suppressed"/>`,
+    skipped: `<testcase name="${name}" status="run" result="skipped"/>`,
+    completed: `<testcase name="${name}" status="run" result="completed"/>`,
     missing: '', mixed: tc('<error/>') + tc('')}[kind]
   return '<testsuite name="ci"><testcase name="control"/>' + body + '</testsuite>'
 }

@@ -38,7 +38,9 @@ def cases(path):
                 statuses.append("fail")
             if fail:
                 statuses.append("fail")
-            if "skipped" in tags:
+            # GoogleTest can suppress a case without a <skipped> child.
+            if ("skipped" in tags or case.get("status") == "notrun"
+                    or case.get("result") in {"suppressed", "skipped"}):
                 statuses.append("skip")
             elif not fail:
                 statuses.append("pass")

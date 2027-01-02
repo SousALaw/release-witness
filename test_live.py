@@ -77,6 +77,28 @@ class LiveTest(unittest.TestCase):
         self.assertEqual(events.count("tool.started"), len(result["trace"]))
         self.assertEqual(events.count("tool.finished"), len(result["trace"]))
 
+    def test_google_test_outcomes(self):
+        def report(attrs, body=""):
+            return ('<testsuite name="math"><testcase name="DISABLED_sum" '
+                    f'{attrs}>{body}</testcase></testsuite>')
+
+        ran = 'status="run" result="completed"'
+        disabled = 'status="notrun" result="suppressed"'
+        a = self.write("before.xml", report(ran, "<failure/>"))
+        for attrs, body, expected in [
+            (ran, "", "fixed"),
+            (disabled, "", "skipped"),
+            ('status="notrun"', "", "skipped"),
+            ('result="suppressed"', "", "skipped"),
+            ('status="run" result="skipped"', "", "skipped"),
+            (disabled, "<failure/>", "mixed"),
+        ]:
+            with self.subTest(attrs=attrs, body=body):
+                b = self.write("after.xml", report(attrs, body))
+                warm = compare(a, b, self.db)["cases"]
+                self.assertEqual(warm, compare(a, b, ":memory:")["cases"])
+                self.assertEqual(warm[0]["verdict"], expected)
+
     def test_bad_cache_never_releases(self):
         compare("base.xml", "head.xml", self.db)
         db = sqlite3.connect(self.db)

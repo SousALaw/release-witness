@@ -36,11 +36,15 @@ On 1 January, seed 63019 reused 153 records and computed 228 more. All 18 ARM fa
 
 The CLI's `omegaEvents` lists event kinds from Omega's in-memory trace sink for this run. The `trace` field separately records the tools and their counts. A local provider handles the runtime's model requests offline. No hosted inference, dashboard trace or official score is implied. The synthetic drill uses only temporary files. Keep actual CI reports and ledgers private.
 
+## When a failing test disappears from the run
+
+GoogleTest can report a disabled test with `status="notrun" result="suppressed"` and no child element. A failure followed by that entry now requests review, even when the ledger already contains a completed pass for the same name. A skipped result also requests review. Failure and skip evidence together are marked mixed. Try `python -m unittest test_live.LiveTest.test_google_test_outcomes` for the cold and reused ledger checks.
+
 ## What is verified
 
 * Python records every case in a separate SQLite transaction. The ledger is local. Keys include suite, class, case name, and the ordered status observations on each side. A restart parses the inputs again and rechecks existing verdicts before reuse. A changed verdict is repaired. This protects against accidental stale data, not an adversary controlling the host.
 * `test_live.py` forcibly kills the comparison worker at checkpoints 37, 400 and 619 in a generated 800-case run, then resumes through Omega. It checks the list of 89 regressions against an independent oracle and compares the rows with a clean run. The outer agent starts again. No claim is made about restoring a remote model session.
-* `eval.mjs` invokes Omega's local `evaluateDataset` on nine labelled input pairs, checking the decision and both queue lengths. It exits nonzero on any wrong score or failed example. These are local checks, not official leaderboard points.
+* `eval.mjs` invokes Omega's local `evaluateDataset` on twelve labelled input pairs, checking the decision and both queue lengths. It exits nonzero on any wrong score or failed example. These are local checks, not official leaderboard points.
 * Inputs are small trusted UTF-8 reports with standard JUnit test cases. The suite path includes every testsuite ancestor. Renames and missing tests require review. The agent cannot tell why a test failed. NO_FAILURE_OBSERVED never grants release approval. Do not pass secrets, private logs, or arbitrary untrusted archives.
 
 ## Real repository exercise
